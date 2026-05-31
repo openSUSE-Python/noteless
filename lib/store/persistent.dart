@@ -166,22 +166,34 @@ class PersistentStore {
       note.modified = file.lastModifiedSync();
     }
 
-    if (header['created'] != null) {
-      if (header['created'] is int) {
+    var createdVal = header['created'] ?? header['date'];
+    if (createdVal != null) {
+      if (createdVal is int) {
         note.usesMillis = true;
-        note.created = DateTime.fromMillisecondsSinceEpoch(header['created']);
+        note.created = DateTime.fromMillisecondsSinceEpoch(createdVal);
       } else {
-        note.created = DateTime.tryParse(header['created']);
+        note.created = DateTime.tryParse(createdVal.toString());
       }
     }
     if (note.created == null) {
       note.created = note.modified;
     }
 
-    /* 
-        note.tags =
-            (header['tags'] as YamlList).map((s) => s.toString()).toList(); */
-    note.tags = List.from((header['tags'] ?? []).cast<String>());
+    List<String> extractedTags = [];
+    var tagsVal = header['tags'];
+    if (tagsVal is List) {
+      extractedTags.addAll(tagsVal.map((e) => e.toString()));
+    } else if (tagsVal != null) {
+      extractedTags.add(tagsVal.toString());
+    }
+
+    var catVal = header['category'];
+    if (catVal is List) {
+      extractedTags.addAll(catVal.map((e) => e.toString()));
+    } else if (catVal != null) {
+      extractedTags.add(catVal.toString());
+    }
+    note.tags = extractedTags;
     note.attachments = List.from((header['attachments'] ?? []).cast<String>());
 
     note.pinned = header['pinned'] ?? false;
