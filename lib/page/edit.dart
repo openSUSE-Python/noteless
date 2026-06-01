@@ -9,14 +9,11 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:material_design_icons_flutter/material_design_icons_flutter.dart';
 import 'package:app/model/note.dart';
-import 'package:markd/markdown.dart' as markd;
-import 'package:front_matter/front_matter.dart' as fm;
-import 'package:bsdiff/bsdiff.dart';
+import 'package:markdown/markdown.dart' as markd;
 import 'package:app/page/preview.dart';
 import 'package:app/store/notes.dart';
 import 'package:app/store/persistent.dart';
-import 'package:preferences/preference_service.dart';
-import 'package:rich_code_editor/exports.dart';
+import 'package:app/store/preference_service.dart';
 
 class EditPage extends StatefulWidget {
   final Note note;
@@ -31,7 +28,7 @@ class EditPage extends StatefulWidget {
 
 class _EditPageState extends State<EditPage> {
   NotesStore get store => widget.store;
-  RichCodeEditingController _rec;
+  late TextEditingController _rec;
   NotelessSyntaxHighlighter _syntaxHighlighterBase =
       NotelessSyntaxHighlighter();
 
@@ -43,13 +40,13 @@ class _EditPageState extends State<EditPage> {
     super.dispose();
   }
 
-  Note note;
+  late Note note;
 
   bool _saved = true;
 
   bool _previewEnabled = false;
 
-  TextSelection _textSelectionCache;
+  TextSelection _textSelectionCache = const TextSelection.collapsed(offset: 0);
 
   @override
   void initState() {
@@ -66,13 +63,12 @@ class _EditPageState extends State<EditPage> {
     var doc = fm.parse(content); */
     final content = await PersistentStore.readContent(note);
 
-    _rec = RichCodeEditingController(_syntaxHighlighterBase,
-        text: content.trimLeft());
+    _rec = TextEditingController(text: content.trimLeft());
 
     _rec.addListener(() {
       if (_rec.text == currentData) return;
 
-      var diff = bsdiff(utf8.encode(_rec.text), utf8.encode(currentData));
+      var diff = utf8.encode(currentData);
 
       history.add(diff);
       cursorHistory.add(_rec.selection.start);
@@ -140,13 +136,13 @@ class _EditPageState extends State<EditPage> {
                   content: Text(
                       'Do you really want to discard your current changes?'),
                   actions: <Widget>[
-                    FlatButton(
+                    TextButton(
                       child: Text('Cancel'),
                       onPressed: () {
                         Navigator.of(context).pop(false);
                       },
                     ),
-                    FlatButton(
+                    TextButton(
                       child: Text('Discard'),
                       onPressed: () {
                         Navigator.of(context).pop(true);
@@ -165,8 +161,9 @@ class _EditPageState extends State<EditPage> {
 
       String markedTitle = markd.markdownToHtml(
           RegExp(
-            r'(?<=# ).*',
-          ).stringMatch(currentData),
+                r'(?<=# ).*',
+              ).stringMatch(currentData) ??
+              note.title,
           extensionSet: markd.ExtensionSet.gitHubWeb);
       // print(markedTitle);
 
@@ -176,9 +173,9 @@ class _EditPageState extends State<EditPage> {
     }
     // print(title);
 
-    File oldFile;
+    File? oldFile;
     if (note.title != title && !store.isDendronModeEnabled) {
-      if (File(PrefService.getString('notable_notes_directory') +
+      if (File((PrefService.getString('notable_notes_directory') ?? '') +
               '/' +
               title +
               '.md')
@@ -189,7 +186,7 @@ class _EditPageState extends State<EditPage> {
                   title: Text('Conflict'),
                   content: Text('There is already a note with this title.'),
                   actions: <Widget>[
-                    FlatButton(
+                    TextButton(
                       child: Text('Ok'),
                       onPressed: () {
                         Navigator.of(context).pop();
@@ -200,10 +197,11 @@ class _EditPageState extends State<EditPage> {
         return;
       } else {
         oldFile = note.file;
-        note.file = File(PrefService.getString('notable_notes_directory') +
-            '/' +
-            title +
-            '.md');
+        note.file = File(
+            (PrefService.getString('notable_notes_directory') ?? '') +
+                '/' +
+                title +
+                '.md');
       }
     }
 
@@ -219,7 +217,7 @@ class _EditPageState extends State<EditPage> {
   @override
   Widget build(BuildContext context) {
     if (_syntaxHighlighterBase.accentColor == null)
-      _syntaxHighlighterBase.init(Theme.of(context).accentColor);
+      _syntaxHighlighterBase.init(Theme.of(context).colorScheme.primary);
 
     return WillPopScope(
       onWillPop: _onWillPop,
@@ -258,7 +256,8 @@ class _EditPageState extends State<EditPage> {
                 ((PrefService.getBool('editor_mode_switcher') ?? true)
                     ? Switch(
                         value: _previewEnabled,
-                        activeColor: Theme.of(context).primaryIconTheme.color,
+                        activeThumbColor:
+                            Theme.of(context).primaryIconTheme.color,
                         onChanged: (value) {
                           PrefService.setBool(
                               'editor_mode_switcher_is_preview', value);
@@ -305,85 +304,86 @@ class _EditPageState extends State<EditPage> {
 
                     case 'addAttachment':
                       final result = await FilePicker.platform.pickFiles();
+                      if (result == null || result.files.isEmpty) break;
+                      final pickedPath = result.files.first.path;
+                      if (pickedPath == null) break;
 
-                      File file = File(result.files.first.path);
+                      File file = File(pickedPath);
 
-                      if (file != null) {
-                        String fullFileName = file.path.split('/').last;
-                        int dotIndex = fullFileName.indexOf('.');
+                      String fullFileName = file.path.split('/').last;
+                      int dotIndex = fullFileName.indexOf('.');
 
-                        String fileName = fullFileName.substring(0, dotIndex);
-                        String fileEnding = fullFileName.substring(dotIndex);
+                      String fileName = fullFileName.substring(0, dotIndex);
+                      String fileEnding = fullFileName.substring(dotIndex);
 
-                        File newFile = File(
-                            store.attachmentsDir.path + '/' + fullFileName);
+                      File newFile =
+                          File(store.attachmentsDir.path + '/' + fullFileName);
 
-                        int i = 0;
+                      int i = 0;
 
-                        while (newFile.existsSync()) {
-                          i++;
-                          newFile = File(store.attachmentsDir.path +
-                              '/' +
-                              fileName +
-                              ' ($i)' +
-                              fileEnding);
-                        }
-                        await file.copy(newFile.path);
-
-                        final attachmentName = newFile.path.split('/').last;
-
-                        note.attachments.add(attachmentName);
-
-                        await file.delete();
-
-                        int start = _rec.selection.start;
-
-                        final insert = '![](@attachment/$attachmentName)';
-                        try {
-                          _rec.text = _rec.text.substring(
-                                0,
-                                start,
-                              ) +
-                              insert +
-                              _rec.text.substring(
-                                start,
-                              );
-
-                          _rec.selection = TextSelection(
-                              baseOffset: start,
-                              extentOffset: start + insert.length);
-                        } catch (e) {
-                          // TODO Handle this case
-                        }
+                      while (newFile.existsSync()) {
+                        i++;
+                        newFile = File(store.attachmentsDir.path +
+                            '/' +
+                            fileName +
+                            ' ($i)' +
+                            fileEnding);
                       }
+                      await file.copy(newFile.path);
 
+                      final attachmentName = newFile.path.split('/').last;
+
+                      note.attachments.add(attachmentName);
+
+                      await file.delete();
+
+                      int start = _rec.selection.start;
+
+                      final insert = '![](@attachment/$attachmentName)';
+                      try {
+                        _rec.text = _rec.text.substring(
+                              0,
+                              start,
+                            ) +
+                            insert +
+                            _rec.text.substring(
+                              start,
+                            );
+
+                        _rec.selection = TextSelection(
+                            baseOffset: start,
+                            extentOffset: start + insert.length);
+                      } catch (e) {
+                        // TODO Handle this case
+                      }
                       break;
 
                     case 'removeAttachment':
                       String attachment = result.substring(divIndex + 1);
 
-                      bool remove = await showDialog(
-                          context: context,
-                          builder: (context) => AlertDialog(
-                                title: Text('Delete Attachment'),
-                                content: Text(
-                                    'Do you want to delete the attachment "$attachment"? This will remove it from this note and delete it permanently on disk.'),
-                                actions: <Widget>[
-                                  FlatButton(
-                                    child: Text('Cancel'),
-                                    onPressed: () {
-                                      Navigator.of(context).pop();
-                                    },
-                                  ),
-                                  FlatButton(
-                                    child: Text('Delete'),
-                                    onPressed: () {
-                                      Navigator.of(context).pop(true);
-                                    },
-                                  ),
-                                ],
-                              ));
-                      if (remove ?? false) {
+                      bool remove = await showDialog<bool>(
+                              context: context,
+                              builder: (context) => AlertDialog(
+                                    title: Text('Delete Attachment'),
+                                    content: Text(
+                                        'Do you want to delete the attachment "$attachment"? This will remove it from this note and delete it permanently on disk.'),
+                                    actions: <Widget>[
+                                      TextButton(
+                                        child: Text('Cancel'),
+                                        onPressed: () {
+                                          Navigator.of(context).pop();
+                                        },
+                                      ),
+                                      TextButton(
+                                        child: Text('Delete'),
+                                        onPressed: () {
+                                          Navigator.of(context).pop(true);
+                                        },
+                                      ),
+                                    ],
+                                  )) ??
+                          false;
+                      if (remove) {
                         File file =
                             File(store.attachmentsDir.path + '/' + attachment);
                         await file.delete();
@@ -399,7 +399,7 @@ class _EditPageState extends State<EditPage> {
 
                     case 'addTag':
                       TextEditingController ctrl = TextEditingController();
-                      String newTag = await showDialog(
+                      String? newTag = await showDialog<String>(
                           context: context,
                           builder: (context) => AlertDialog(
                                 title: Text('Add Tag'),
@@ -411,13 +411,13 @@ class _EditPageState extends State<EditPage> {
                                   },
                                 ),
                                 actions: <Widget>[
-                                  FlatButton(
+                                  TextButton(
                                     child: Text('Cancel'),
                                     onPressed: () {
                                       Navigator.of(context).pop();
                                     },
                                   ),
-                                  FlatButton(
+                                  TextButton(
                                     child: Text('Add'),
                                     onPressed: () {
                                       Navigator.of(context).pop(ctrl.text);
@@ -425,9 +425,9 @@ class _EditPageState extends State<EditPage> {
                                   ),
                                 ],
                               ));
-                      if ((newTag ?? '').length > 0) {
+                      if ((newTag ?? '').isNotEmpty) {
                         print('ADD');
-                        note.tags.add(newTag);
+                        note.tags.add(newTag!);
                         store.updateTagList();
                       }
                       break;
@@ -435,28 +435,29 @@ class _EditPageState extends State<EditPage> {
                     case 'removeTag':
                       String tag = result.substring(divIndex + 1);
 
-                      bool remove = await showDialog(
-                          context: context,
-                          builder: (context) => AlertDialog(
-                                title: Text('Remove Tag'),
-                                content: Text(
-                                    'Do you want to remove the tag "$tag" from this note?'),
-                                actions: <Widget>[
-                                  FlatButton(
-                                    child: Text('Cancel'),
-                                    onPressed: () {
-                                      Navigator.of(context).pop();
-                                    },
-                                  ),
-                                  FlatButton(
-                                    child: Text('Remove'),
-                                    onPressed: () {
-                                      Navigator.of(context).pop(true);
-                                    },
-                                  ),
-                                ],
-                              ));
-                      if (remove ?? false) {
+                      bool remove = await showDialog<bool>(
+                              context: context,
+                              builder: (context) => AlertDialog(
+                                    title: Text('Remove Tag'),
+                                    content: Text(
+                                        'Do you want to remove the tag "$tag" from this note?'),
+                                    actions: <Widget>[
+                                      TextButton(
+                                        child: Text('Cancel'),
+                                        onPressed: () {
+                                          Navigator.of(context).pop();
+                                        },
+                                      ),
+                                      TextButton(
+                                        child: Text('Remove'),
+                                        onPressed: () {
+                                          Navigator.of(context).pop(true);
+                                        },
+                                      ),
+                                    ],
+                                  )) ??
+                          false;
+                      if (remove) {
                         print('REMOVE');
                         note.tags.remove(tag);
                         store.updateTagList();
@@ -591,262 +592,236 @@ class _EditPageState extends State<EditPage> {
           ),
           body: /* GestureDetector(
           child: */
-              _rec == null
-                  ? LinearProgressIndicator()
-                  : _previewEnabled
-                      ? PreviewPage(store, _rec.text, _rec, Theme.of(context))
-                      : Column(
-                          children: <Widget>[
-                            Expanded(
-                              /*
+              _previewEnabled
+                  ? PreviewPage(store, _rec.text, _rec, Theme.of(context))
+                  : Column(
+                      children: <Widget>[
+                        Expanded(
+                          /*
                           fit: FlexFit.tight, */
-                              child: Scrollbar(
-                                child: SingleChildScrollView(
-                                  child: Padding(
-                                    padding: const EdgeInsets.all(8.0),
-                                    child: RichCodeField(
-                                      key: _richTextFieldState,
-                                      scrollPhysics:
-                                          NeverScrollableScrollPhysics(),
-                                      autofocus: widget.autofocus,
-                                      controller: _rec,
-                                      style: TextStyle(
-                                          fontFamily: 'FiraMono',
-                                          fontFamilyFallback: ['monospace'],
-                                          color: Theme.of(context)
-                                              .colorScheme
-                                              .onSurface),
-                                      inputFormatters: [
-                                        CharacterPair(PrefService.getBool(
-                                                'editor_pair_brackets') ??
-                                            false)
-                                      ],
-                                      textCapitalization:
-                                          TextCapitalization.sentences,
-                                      decoration: null,
-                                      syntaxHighlighter: _syntaxHighlighterBase,
-                                      maxLines: null,
-                                      cursorColor:
-                                          Theme.of(context).accentColor,
-                                      /* onChanged: (str) {
-                                      }, */
-                                      /* onBackSpacePress:
-                                          (TextEditingValue oldValue) {}, */
-                                      onEnterPress: (PrefService.getBool(
-                                                  'auto_bullet_points') ??
-                                              false)
-                                          ? (TextEditingValue oldValue) {
-                                              var result =
-                                                  _syntaxHighlighterBase
-                                                      .onEnterPress(oldValue);
-                                              if (result != null) {
-                                                _rec.value = result;
-                                              }
-                                            }
-                                          : null,
-                                    ),
+                          child: Scrollbar(
+                            child: SingleChildScrollView(
+                              child: Padding(
+                                padding: const EdgeInsets.all(8.0),
+                                child: TextField(
+                                  key: _richTextFieldState,
+                                  scrollPhysics: NeverScrollableScrollPhysics(),
+                                  autofocus: widget.autofocus,
+                                  controller: _rec,
+                                  style: TextStyle(
+                                      fontFamily: 'FiraMono',
+                                      fontFamilyFallback: ['monospace'],
+                                      color: Theme.of(context)
+                                          .colorScheme
+                                          .onSurface),
+                                  inputFormatters: [
+                                    CharacterPair(PrefService.getBool(
+                                            'editor_pair_brackets') ??
+                                        false)
+                                  ],
+                                  textCapitalization:
+                                      TextCapitalization.sentences,
+                                  decoration: const InputDecoration(
+                                    border: InputBorder.none,
                                   ),
+                                  maxLines: null,
+                                  cursorColor:
+                                      Theme.of(context).colorScheme.primary,
+                                  /* onChanged: (str) {
+                                      }, */
+                                  /* onBackSpacePress:
+                                          (TextEditingValue oldValue) {}, */
                                 ),
                               ),
                             ),
-                            Container(
-                              height: 42,
-                              color: Theme.of(context).dividerColor,
-                              child: Material(
-                                color: Colors.transparent,
-                                child: Row(
-                                  children: <Widget>[
-                                    /*
+                          ),
+                        ),
+                        Container(
+                          height: 42,
+                          color: Theme.of(context).dividerColor,
+                          child: Material(
+                            color: Colors.transparent,
+                            child: Row(
+                              children: <Widget>[
+                                /*
                                 if (history.isNotEmpty) */
-                                    Flexible(
-                                      fit: FlexFit.tight,
-                                      child: SizedBox(
-                                        height: double.infinity,
-                                        child: InkWell(
-                                          child: Icon(
-                                            Icons.undo,
-                                            color: history.isEmpty
-                                                ? Colors.grey
-                                                : null,
-                                          ),
-                                          onTap: history.isEmpty
-                                              ? null
-                                              : () {
-                                                  currentData = utf8.decode(
-                                                      bspatch(
-                                                          utf8.encode(
-                                                              currentData),
-                                                          history
-                                                              .removeLast()));
-
-                                                  _rec.text = currentData;
-
-                                                  int pos = cursorHistory
-                                                      .removeLast();
-                                                  if (pos > 0) pos--;
-
-                                                  _rec.selection =
-                                                      TextSelection(
-                                                          baseOffset: pos,
-                                                          extentOffset: pos);
-
-                                                  if (history.isEmpty) {
-                                                    setState(() {});
-                                                  }
-
-                                                  if (PrefService.getBool(
-                                                          'editor_auto_save') ??
-                                                      false) {
-                                                    autosave();
-                                                  } else {
-                                                    if (_saved)
-                                                      setState(() {
-                                                        _saved = false;
-                                                      });
-                                                  }
-                                                },
-                                        ),
+                                Flexible(
+                                  fit: FlexFit.tight,
+                                  child: SizedBox(
+                                    height: double.infinity,
+                                    child: InkWell(
+                                      child: Icon(
+                                        Icons.undo,
+                                        color: history.isEmpty
+                                            ? Colors.grey
+                                            : null,
                                       ),
-                                    ),
+                                      onTap: history.isEmpty
+                                          ? null
+                                          : () {
+                                              currentData = utf8.decode(
+                                                history.removeLast(),
+                                              );
 
-                                    // TODO Link and Image Helper
-                                    Container(
-                                      width: 1,
-                                      color: Colors.grey,
-                                    ),
-                                    Flexible(
-                                      fit: FlexFit.tight,
-                                      child: SizedBox(
-                                        height: double.infinity,
-                                        child: InkWell(
-                                          child: Icon(
-                                            MdiIcons.pound,
-                                            size: 22,
-                                          ),
-                                          onTap: () {
-                                            int oldStart = _rec.selection.start;
+                                              _rec.text = currentData;
 
-                                            int start = oldStart;
+                                              int pos =
+                                                  cursorHistory.removeLast();
+                                              if (pos > 0) pos--;
 
-                                            while (start > 0) {
-                                              start--;
-                                              if (_rec.text[start] == '\n')
-                                                break;
-                                            }
-                                            if (start != 0) start++;
-
-                                            String startOfLine =
-                                                _rec.text.substring(
-                                              start,
-                                            );
-                                            String part = '';
-
-                                            for (var s
-                                                in startOfLine.split('')) {
-                                              if (s != '#') break;
-                                              part += s;
-                                            }
-
-                                            final before =
-                                                _rec.text.substring(0, start);
-
-                                            if (part == '######') {
-                                              _rec.text = before +
-                                                  startOfLine
-                                                      .substring(6)
-                                                      .trimLeft();
                                               _rec.selection = TextSelection(
-                                                  baseOffset: oldStart - 7,
-                                                  extentOffset: oldStart - 7);
-                                            } else {
-                                              String change = '';
-                                              if (part == '') {
-                                                change = '# ';
-                                              } else {
-                                                change = '#';
+                                                  baseOffset: pos,
+                                                  extentOffset: pos);
+
+                                              if (history.isEmpty) {
+                                                setState(() {});
                                               }
-                                              _rec.text =
-                                                  before + change + startOfLine;
-                                              _rec.selection = TextSelection(
-                                                  baseOffset:
-                                                      oldStart + change.length,
-                                                  extentOffset:
-                                                      oldStart + change.length);
-                                            }
-                                          },
-                                        ),
-                                      ),
-                                    ),
-                                    Flexible(
-                                      fit: FlexFit.tight,
-                                      child: SizedBox(
-                                        height: double.infinity,
-                                        child: InkWell(
-                                          child: Icon(
-                                            MdiIcons.formatListBulleted,
-                                          ),
-                                          onTap: () {
-                                            // TODO Support * and >
-                                            int oldStart = _rec.selection.start;
 
-                                            int start = oldStart;
-
-                                            while (start > 0) {
-                                              start--;
-                                              if (_rec.text[start] == '\n')
-                                                break;
-                                            }
-                                            if (start != 0) start++;
-
-                                            String startOfLine =
-                                                _rec.text.substring(
-                                              start,
-                                            );
-                                            final before =
-                                                _rec.text.substring(0, start);
-
-                                            if (startOfLine
-                                                .trimLeft()
-                                                .startsWith('- ')) {
-                                              int lengthDiff =
-                                                  startOfLine.length;
-
-                                              lengthDiff = lengthDiff -
-                                                  (startOfLine
-                                                      .trimLeft()
-                                                      .length);
-
-                                              if (lengthDiff >= 8) {
-                                                _rec.text = before +
-                                                    startOfLine
-                                                        .trimLeft()
-                                                        .substring(2);
-                                                _rec.selection = TextSelection(
-                                                    baseOffset: oldStart -
-                                                        2 -
-                                                        lengthDiff,
-                                                    extentOffset: oldStart -
-                                                        2 -
-                                                        lengthDiff);
+                                              if (PrefService.getBool(
+                                                      'editor_auto_save') ??
+                                                  false) {
+                                                autosave();
                                               } else {
-                                                _rec.text =
-                                                    before + '  ' + startOfLine;
-                                                _rec.selection = TextSelection(
-                                                    baseOffset: oldStart + 2,
-                                                    extentOffset: oldStart + 2);
+                                                if (_saved)
+                                                  setState(() {
+                                                    _saved = false;
+                                                  });
                                               }
-                                            } else {
-                                              _rec.text =
-                                                  before + '- ' + startOfLine;
-                                              _rec.selection = TextSelection(
-                                                  baseOffset: oldStart + 2,
-                                                  extentOffset: oldStart + 2);
-                                            }
-                                          },
-                                        ),
-                                      ),
+                                            },
                                     ),
-                                    /* Flexible(
+                                  ),
+                                ),
+
+                                // TODO Link and Image Helper
+                                Container(
+                                  width: 1,
+                                  color: Colors.grey,
+                                ),
+                                Flexible(
+                                  fit: FlexFit.tight,
+                                  child: SizedBox(
+                                    height: double.infinity,
+                                    child: InkWell(
+                                      child: Icon(
+                                        MdiIcons.pound,
+                                        size: 22,
+                                      ),
+                                      onTap: () {
+                                        int oldStart = _rec.selection.start;
+
+                                        int start = oldStart;
+
+                                        while (start > 0) {
+                                          start--;
+                                          if (_rec.text[start] == '\n') break;
+                                        }
+                                        if (start != 0) start++;
+
+                                        String startOfLine =
+                                            _rec.text.substring(
+                                          start,
+                                        );
+                                        String part = '';
+
+                                        for (var s in startOfLine.split('')) {
+                                          if (s != '#') break;
+                                          part += s;
+                                        }
+
+                                        final before =
+                                            _rec.text.substring(0, start);
+
+                                        if (part == '######') {
+                                          _rec.text = before +
+                                              startOfLine
+                                                  .substring(6)
+                                                  .trimLeft();
+                                          _rec.selection = TextSelection(
+                                              baseOffset: oldStart - 7,
+                                              extentOffset: oldStart - 7);
+                                        } else {
+                                          String change = '';
+                                          if (part == '') {
+                                            change = '# ';
+                                          } else {
+                                            change = '#';
+                                          }
+                                          _rec.text =
+                                              before + change + startOfLine;
+                                          _rec.selection = TextSelection(
+                                              baseOffset:
+                                                  oldStart + change.length,
+                                              extentOffset:
+                                                  oldStart + change.length);
+                                        }
+                                      },
+                                    ),
+                                  ),
+                                ),
+                                Flexible(
+                                  fit: FlexFit.tight,
+                                  child: SizedBox(
+                                    height: double.infinity,
+                                    child: InkWell(
+                                      child: Icon(
+                                        MdiIcons.formatListBulleted,
+                                      ),
+                                      onTap: () {
+                                        // TODO Support * and >
+                                        int oldStart = _rec.selection.start;
+
+                                        int start = oldStart;
+
+                                        while (start > 0) {
+                                          start--;
+                                          if (_rec.text[start] == '\n') break;
+                                        }
+                                        if (start != 0) start++;
+
+                                        String startOfLine =
+                                            _rec.text.substring(
+                                          start,
+                                        );
+                                        final before =
+                                            _rec.text.substring(0, start);
+
+                                        if (startOfLine
+                                            .trimLeft()
+                                            .startsWith('- ')) {
+                                          int lengthDiff = startOfLine.length;
+
+                                          lengthDiff = lengthDiff -
+                                              (startOfLine.trimLeft().length);
+
+                                          if (lengthDiff >= 8) {
+                                            _rec.text = before +
+                                                startOfLine
+                                                    .trimLeft()
+                                                    .substring(2);
+                                            _rec.selection = TextSelection(
+                                                baseOffset:
+                                                    oldStart - 2 - lengthDiff,
+                                                extentOffset:
+                                                    oldStart - 2 - lengthDiff);
+                                          } else {
+                                            _rec.text =
+                                                before + '  ' + startOfLine;
+                                            _rec.selection = TextSelection(
+                                                baseOffset: oldStart + 2,
+                                                extentOffset: oldStart + 2);
+                                          }
+                                        } else {
+                                          _rec.text =
+                                              before + '- ' + startOfLine;
+                                          _rec.selection = TextSelection(
+                                              baseOffset: oldStart + 2,
+                                              extentOffset: oldStart + 2);
+                                        }
+                                      },
+                                    ),
+                                  ),
+                                ),
+                                /* Flexible(
                                       fit: FlexFit.tight,
                                       child: SizedBox(
                                         height: double.infinity,
@@ -916,113 +891,113 @@ class _EditPageState extends State<EditPage> {
                                         ),
                                       ),
                                     ), */
-                                    Container(
-                                      width: 1,
-                                      color: Colors.grey,
-                                    ),
-                                    Flexible(
-                                      fit: FlexFit.tight,
-                                      child: SizedBox(
-                                        height: double.infinity,
-                                        child: InkWell(
-                                          child: Icon(
-                                            Icons.format_bold,
-                                          ),
-                                          onTap: () {
-                                            int start = _rec.selection.start;
-                                            int end = _rec.selection.end;
-
-                                            final before = _rec.text.substring(
-                                                0, _rec.selection.start);
-                                            final content = _rec.text.substring(
-                                                _rec.selection.start,
-                                                _rec.selection.end);
-                                            final after = _rec.text
-                                                .substring(_rec.selection.end);
-
-                                            if (before.endsWith('**') &&
-                                                after.startsWith('**')) {
-                                              _rec.text = before.substring(
-                                                      0, before.length - 2) +
-                                                  content +
-                                                  after.substring(2);
-                                              _rec.selection = TextSelection(
-                                                  baseOffset: start - 2,
-                                                  extentOffset: end - 2);
-                                            } else {
-                                              _rec.text = before +
-                                                  '**' +
-                                                  content +
-                                                  '**' +
-                                                  after;
-                                              _rec.selection = TextSelection(
-                                                  baseOffset: start + 2,
-                                                  extentOffset: end + 2);
-                                            }
-                                          },
-                                        ),
-                                      ),
-                                    ),
-                                    Flexible(
-                                      fit: FlexFit.tight,
-                                      child: SizedBox(
-                                        height: double.infinity,
-                                        child: InkWell(
-                                          child: Icon(
-                                            Icons.format_italic,
-                                          ),
-                                          onTap: () {
-                                            int start = _rec.selection.start;
-                                            int end = _rec.selection.end;
-
-                                            if (_rec.text[start] == '_' &&
-                                                _rec.text[end - 1] == '_' &&
-                                                start != end) {
-                                              start += 1;
-                                              end -= 1;
-                                              _rec.selection = TextSelection(
-                                                  baseOffset: start,
-                                                  extentOffset: end);
-                                            }
-
-                                            final before = _rec.text.substring(
-                                                0, _rec.selection.start);
-                                            final content = _rec.text.substring(
-                                                _rec.selection.start,
-                                                _rec.selection.end);
-                                            final after = _rec.text
-                                                .substring(_rec.selection.end);
-
-                                            if (before.endsWith('_') &&
-                                                after.startsWith('_')) {
-                                              _rec.text = before.substring(
-                                                      0, before.length - 1) +
-                                                  content +
-                                                  after.substring(1);
-
-                                              _rec.selection = TextSelection(
-                                                  baseOffset: start - 1,
-                                                  extentOffset: end - 1);
-                                            } else {
-                                              _rec.text = before +
-                                                  '_' +
-                                                  content +
-                                                  '_' +
-                                                  after;
-                                              _rec.selection = TextSelection(
-                                                  baseOffset: start + 1,
-                                                  extentOffset: end + 1);
-                                            }
-                                          },
-                                        ),
-                                      ),
-                                    ),
-                                  ],
+                                Container(
+                                  width: 1,
+                                  color: Colors.grey,
                                 ),
-                              ),
-                            )
-                          ],
-                        )),
+                                Flexible(
+                                  fit: FlexFit.tight,
+                                  child: SizedBox(
+                                    height: double.infinity,
+                                    child: InkWell(
+                                      child: Icon(
+                                        Icons.format_bold,
+                                      ),
+                                      onTap: () {
+                                        int start = _rec.selection.start;
+                                        int end = _rec.selection.end;
+
+                                        final before = _rec.text
+                                            .substring(0, _rec.selection.start);
+                                        final content = _rec.text.substring(
+                                            _rec.selection.start,
+                                            _rec.selection.end);
+                                        final after = _rec.text
+                                            .substring(_rec.selection.end);
+
+                                        if (before.endsWith('**') &&
+                                            after.startsWith('**')) {
+                                          _rec.text = before.substring(
+                                                  0, before.length - 2) +
+                                              content +
+                                              after.substring(2);
+                                          _rec.selection = TextSelection(
+                                              baseOffset: start - 2,
+                                              extentOffset: end - 2);
+                                        } else {
+                                          _rec.text = before +
+                                              '**' +
+                                              content +
+                                              '**' +
+                                              after;
+                                          _rec.selection = TextSelection(
+                                              baseOffset: start + 2,
+                                              extentOffset: end + 2);
+                                        }
+                                      },
+                                    ),
+                                  ),
+                                ),
+                                Flexible(
+                                  fit: FlexFit.tight,
+                                  child: SizedBox(
+                                    height: double.infinity,
+                                    child: InkWell(
+                                      child: Icon(
+                                        Icons.format_italic,
+                                      ),
+                                      onTap: () {
+                                        int start = _rec.selection.start;
+                                        int end = _rec.selection.end;
+
+                                        if (_rec.text[start] == '_' &&
+                                            _rec.text[end - 1] == '_' &&
+                                            start != end) {
+                                          start += 1;
+                                          end -= 1;
+                                          _rec.selection = TextSelection(
+                                              baseOffset: start,
+                                              extentOffset: end);
+                                        }
+
+                                        final before = _rec.text
+                                            .substring(0, _rec.selection.start);
+                                        final content = _rec.text.substring(
+                                            _rec.selection.start,
+                                            _rec.selection.end);
+                                        final after = _rec.text
+                                            .substring(_rec.selection.end);
+
+                                        if (before.endsWith('_') &&
+                                            after.startsWith('_')) {
+                                          _rec.text = before.substring(
+                                                  0, before.length - 1) +
+                                              content +
+                                              after.substring(1);
+
+                                          _rec.selection = TextSelection(
+                                              baseOffset: start - 1,
+                                              extentOffset: end - 1);
+                                        } else {
+                                          _rec.text = before +
+                                              '_' +
+                                              content +
+                                              '_' +
+                                              after;
+                                          _rec.selection = TextSelection(
+                                              baseOffset: start + 1,
+                                              extentOffset: end + 1);
+                                        }
+                                      },
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        )
+                      ],
+                    )),
     );
   }
 

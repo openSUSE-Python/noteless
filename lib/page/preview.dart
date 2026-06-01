@@ -7,22 +7,18 @@ import 'package:app/page/note_list.dart';
 import 'package:app/provider/theme.dart';
 import 'package:app/store/notes.dart';
 import 'package:app/store/persistent.dart';
-import 'package:markd/markdown.dart';
-import 'package:preferences/preference_service.dart';
+import 'package:markdown/markdown.dart' hide Element;
+import 'package:app/store/preference_service.dart';
 
 import 'package:provider/provider.dart';
-import 'package:rich_code_editor/rich_code_controller.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
-import 'package:path_provider/path_provider.dart';
-import 'package:markd/markdown.dart' as markd;
-
-import 'package:markd/src/ast.dart' as markd_ast;
+import 'package:markdown/markdown.dart' as markd;
 
 class PreviewPage extends StatefulWidget {
   final NotesStore store;
   final String textContent;
-  final RichCodeEditingController richCtrl;
+  final TextEditingController richCtrl;
 
   final ThemeData theme;
 
@@ -35,7 +31,7 @@ class PreviewPage extends StatefulWidget {
 class _PreviewPageState extends State<PreviewPage> {
   // BuildContext context;
 
-  String currentTextContent;
+  late String currentTextContent;
 
   @override
   void initState() {
@@ -43,9 +39,36 @@ class _PreviewPageState extends State<PreviewPage> {
     super.initState();
   }
 
+  void _handleNavigation(String url) {
+    if (url.startsWith('file://')) {
+      final match = RegExp(r'@.*').stringMatch(url);
+      if (match == null) return;
+      final link = Uri.decodeFull(match);
+      final type = RegExp(r'(?<=@).*(?=/)').stringMatch(link);
+      final data = RegExp(r'(?<=/).*').stringMatch(link);
+      if (type == null || data == null) return;
+
+      switch (type) {
+        case 'note':
+          _navigateToNote(data);
+          break;
+        case 'tag':
+          _navigateToTag(data);
+          break;
+        case 'search':
+          _navigateToSearch(data);
+          break;
+      }
+    } else {
+      launchUrl(Uri.parse(url));
+    }
+  }
+
+  late final WebViewController _webViewController;
+
   List<int> checkboxPositions = [];
 
-  File previewFile;
+  late File previewFile;
 
   _processContent() async {
     //this.context = context;
@@ -100,13 +123,16 @@ class _PreviewPageState extends State<PreviewPage> {
         .padLeft(8, '0')
         .substring(2);
 
-    String textColor = theme.textTheme.body1.color.value
+    String textColor = (theme.textTheme.bodyMedium?.color ?? Colors.black)
+        .value
         .toRadixString(16)
         .padLeft(8, '0')
         .substring(2);
 
-    String accentColor =
-        theme.accentColor.value.toRadixString(16).padLeft(8, '0').substring(2);
+    String accentColor = theme.colorScheme.primary.value
+        .toRadixString(16)
+        .padLeft(8, '0')
+        .substring(2);
 
     String generatedPreview = '''
 <!DOCTYPE html>
@@ -238,13 +264,13 @@ blockquote{
             'src="@attachment/',
             'src="' +
                 'file://' +
-                PrefService.getString('notable_attachments_directory') +
+                (PrefService.getString('notable_attachments_directory') ?? '') +
                 '/')
         .replaceAll(
             'src="/',
             'src="' +
                 'file://' +
-                PrefService.getString('notable_notes_directory') +
+                (PrefService.getString('notable_notes_directory') ?? '') +
                 '/');
 
     generatedPreview =
@@ -262,6 +288,37 @@ blockquote{
     });
 
     await previewFile.writeAsString(generatedPreview);
+
+    _webViewController = WebViewController()
+      ..setJavaScriptMode(JavaScriptMode.unrestricted)
+      ..addJavaScriptChannel(
+        'flutternotable',
+        onMessageReceived: (_) {
+          if (mounted) setState(() => _pageLoaded = true);
+        },
+      )
+      ..addJavaScriptChannel(
+        'notelesscheckbox',
+        onMessageReceived: (msg) {
+          final parts = msg.message.split('-');
+          final checked = parts[0] == 'true';
+          final id = int.parse(parts[1]);
+          final index = checkboxPositions[id];
+          currentTextContent = currentTextContent.substring(0, index) +
+              (checked ? 'x' : ' ') +
+              currentTextContent.substring(index + 1);
+          widget.richCtrl.text = currentTextContent;
+        },
+      )
+      ..setNavigationDelegate(
+        NavigationDelegate(
+          onNavigationRequest: (request) {
+            _handleNavigation(request.url);
+            return NavigationDecision.prevent;
+          },
+        ),
+      )
+      ..loadFile(previewFile.path);
 
     setState(() {
       _processingDone = true;
@@ -284,76 +341,7 @@ blockquote{
               )
             : Stack(
                 children: <Widget>[
-                  WebView(
-                    initialUrl: 'file://' + previewFile.path,
-                    javascriptMode: JavascriptMode.unrestricted,
-                    onWebViewCreated: (ctrl) {},
-                    javascriptChannels: {
-                      JavascriptChannel(
-                          name: 'flutternotable',
-                          onMessageReceived: (_) async {
-                            setState(() {
-                              _pageLoaded = true;
-                            });
-                          }),
-                      JavascriptChannel(
-                          name: 'notelesscheckbox',
-                          onMessageReceived: (msg) async {
-                            final parts = msg.message.split('-');
-
-                            final bool checked = parts[0] == 'true';
-
-                            final int id = int.parse(parts[1]);
-
-                            final index = checkboxPositions[id];
-
-                            currentTextContent =
-                                currentTextContent.substring(0, index) +
-                                    (checked ? 'x' : ' ') +
-                                    currentTextContent.substring(index + 1);
-
-                            widget.richCtrl.text = currentTextContent;
-
-                            // textContent
-                          }),
-                    },
-                    navigationDelegate: (request) {
-                      print(request.url);
-
-                      if (request.url.startsWith('file://')) {
-                        String link = Uri.decodeFull(
-                            RegExp(r'@.*').stringMatch(request.url));
-                        print(link);
-
-                        String type =
-                            RegExp(r'(?<=@).*(?=/)').stringMatch(link);
-
-                        String data = RegExp(r'(?<=/).*').stringMatch(link);
-                        print(type);
-                        print(data);
-                        print(Theme.of(context).brightness);
-                        switch (type) {
-                          case 'note':
-                            _navigateToNote(data);
-
-                            break;
-                          case 'tag':
-                            _navigateToTag(data);
-                            break;
-                          case 'search':
-                            _navigateToSearch(data);
-                            break;
-                          case 'attachment':
-                            break;
-                        }
-                      } else {
-                        launch(
-                          request.url,
-                        );
-                      }
-                      return NavigationDecision.prevent;
-                    },
-                  ),
+                  WebViewWidget(controller: _webViewController),
                   if (!_pageLoaded)
                     Container(
                       color: Theme.of(context).scaffoldBackgroundColor,
@@ -368,7 +356,7 @@ blockquote{
 
   void _navigateToNote(String title) async {
     if (!title.endsWith('.md')) title += '.md';
-    Note newNote = await PersistentStore.readNote(
+    Note? newNote = await PersistentStore.readNote(
         File('${PrefService.getString('notable_notes_directory')}/${title}'));
     if (newNote == null) {
       // TODO Show Error
@@ -402,7 +390,7 @@ class SingleLineBreakSyntax extends InlineSyntax {
   /// Create a void <br> element.
   @override
   bool onMatch(InlineParser parser, Match match) {
-    parser.addNode(markd_ast.Element.empty('br'));
+    parser.addNode(markd.Element.empty('br'));
     return true;
   }
 }
