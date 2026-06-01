@@ -1,80 +1,80 @@
 import 'dart:io';
 
+import 'package:app/data/samples.dart';
 import 'package:app/model/note.dart';
 import 'package:app/store/persistent.dart';
-import 'package:app/sync/webdav.dart';
-import 'package:path_provider/path_provider.dart';
-import 'package:preferences/preference_service.dart';
-import 'package:app/data/samples.dart';
+import 'package:app/store/preference_service.dart';
 import 'package:flutter/services.dart' show rootBundle;
+import 'package:path_provider/path_provider.dart';
 
 class NotesStore {
-  /* String subDirectoryNotes = ;
-  String subDirectoryAttachments = ; */
-
   String get subDirectoryNotes => isDendronModeEnabled ? '' : '/notes';
   String get subDirectoryAttachments =>
       isDendronModeEnabled ? '/assets' : '/attachments';
 
   bool get isDendronModeEnabled => PrefService.getBool('dendron_mode') ?? false;
 
-  Directory notesDir, attachmentsDir;
+  late Directory notesDir;
+  late Directory attachmentsDir;
+  late Directory applicationDocumentsDirectory;
 
-  String searchText;
+  String? searchText;
+  String? syncMethod;
 
-  String syncMethod;
+  final List<Note> allNotes = [];
+  List<Note> shownNotes = [];
+  Set<String> allTags = {};
+  List<String> rootTags = [];
 
-  get syncMethodName {
-    switch (syncMethod) {
-      case 'webdav':
-        return 'WebDav';
-      default:
-        return 'No';
-    }
+  String currTag = '';
+
+  String get syncMethodName => syncMethod == 'webdav' ? 'WebDav' : 'No';
+
+  String get currentTag => currTag;
+
+  set currentTag(String newTag) {
+    currTag = newTag;
+    PrefService.setString('current_tag', newTag);
   }
 
   void init() {
     syncMethod = PrefService.getString('sync') ?? '';
   }
 
-  Future createTutorialNotes() async {
-    for (String fileName in Samples.tutorialNotes) {
+  Future<void> createTutorialNotes() async {
+    for (final fileName in Samples.tutorialNotes) {
       File('${notesDir.path}/$fileName').writeAsStringSync(
-          await rootBundle.loadString('assets/tutorial/notes/$fileName'));
+        await rootBundle.loadString('assets/tutorial/notes/$fileName'),
+      );
     }
   }
 
-  Future createTutorialAttachments() async {
-    for (String fileName in Samples.tutorialAttachments) {
+  Future<void> createTutorialAttachments() async {
+    for (final fileName in Samples.tutorialAttachments) {
       File('${attachmentsDir.path}/$fileName').writeAsBytesSync(
-          (await rootBundle.load('assets/tutorial/attachments/$fileName'))
-              .buffer
-              .asUint8List());
+        (await rootBundle.load('assets/tutorial/attachments/$fileName'))
+            .buffer
+            .asUint8List(),
+      );
     }
   }
 
-  Directory applicationDocumentsDirectory;
-
-  Future listNotes() async {
+  Future<void> listNotes() async {
     applicationDocumentsDirectory = await getApplicationDocumentsDirectory();
-    Directory directory;
 
-    if (PrefService.getBool('notable_external_directory_enabled') ?? false) {
-      directory =
-          Directory(PrefService.getString('notable_external_directory'));
-    } else {
-      directory = applicationDocumentsDirectory;
-    }
+    final directory =
+        (PrefService.getBool('notable_external_directory_enabled') ?? false)
+            ? Directory(
+                PrefService.getString('notable_external_directory') ?? '')
+            : applicationDocumentsDirectory;
+
     PrefService.setString('notable_directory', directory.path);
 
-    // print(isDendronModeEnabled);
-
     notesDir = Directory('${directory.path}$subDirectoryNotes');
-
     PrefService.setString('notable_notes_directory', notesDir.path);
 
     if (!notesDir.existsSync()) {
-      notesDir.createSync();
+      notesDir.createSync(recursive: true);
       if (!isDendronModeEnabled) await createTutorialNotes();
     }
 
@@ -82,174 +82,120 @@ class NotesStore {
     PrefService.setString('notable_attachments_directory', attachmentsDir.path);
 
     if (!attachmentsDir.existsSync()) {
-      attachmentsDir.createSync();
+      attachmentsDir.createSync(recursive: true);
       if (!isDendronModeEnabled) await createTutorialAttachments();
     }
 
-    /* for (String fileName in Samples.tutorialNotes) {
-      File('${notesDir.path}/$fileName').writeAsStringSync(
-          await rootBundle.loadString('assets/tutorial/notes/$fileName'));
-    } */
-
-    allNotes = [];
-
-    DateTime start = DateTime.now();
-
+    allNotes.clear();
     await _listNotesInFolder('');
-
-    print(DateTime.now().difference(start));
-
-    // _updateTagList();
   }
 
-  Future _listNotesInFolder(String dir, {bool isSubDirectory = false}) async {
-    await for (var entity in Directory('${notesDir.path}$dir').list()) {
+  Future<void> _listNotesInFolder(
+    String dir, {
+    bool isSubDirectory = false,
+  }) async {
+    await for (final entity in Directory('${notesDir.path}$dir').list()) {
       if (entity is File) {
         try {
+          if (isDendronModeEnabled && !entity.path.endsWith('.md')) continue;
+
+          final note = await PersistentStore.readNote(entity);
+          if (note == null) continue;
+
+          if ((PrefService.getBool('notes_list_virtual_tags') ?? false) &&
+              isSubDirectory) {
+            note.tags.add('#$dir');
+          }
+
           if (isDendronModeEnabled) {
-            if (!entity.path.endsWith('.md')) continue;
-          }
-          Note note = await PersistentStore.readNote(entity);
-
-          if (note != null) {
-            if (PrefService.getBool('notes_list_virtual_tags') ?? false) {
-              if (isSubDirectory) note.tags.add('#$dir');
+            var path = entity.path.substring(
+              notesDir.path.length,
+              entity.path.length - 3,
+            );
+            while (path.startsWith('/')) {
+              path = path.substring(1);
             }
-            if (isDendronModeEnabled) {
-              var path = entity.path
-                  .substring(notesDir.path.length, entity.path.length - 3);
-              while (path.startsWith('/')) {
-                path = path.substring(1);
-              }
-              note.tags.add('${path.replaceAll('.', '/')}');
-            }
-
-            allNotes.add(note);
+            note.tags.add(path.replaceAll('.', '/'));
           }
-        } catch (e, st) {
-          final note = Note();
-          note.title =
-              'ERROR - "$e" on parsing "${entity.path.split('/notes/').last}"';
-
-          note.created = DateTime.now();
-          note.modified = note.created;
-          note.tags = ['ERROR'];
-          note.attachments = [];
-
-          note.pinned = true;
-          note.favorited = true;
-          note.deleted = false;
 
           allNotes.add(note);
+        } catch (e) {
+          allNotes.add(
+            Note(
+              title:
+                  'ERROR - "$e" on parsing "${entity.path.split('/notes/').last}"',
+              created: DateTime.now(),
+              modified: DateTime.now(),
+              file: entity,
+            )
+              ..tags = ['ERROR']
+              ..pinned = true
+              ..favorited = true,
+          );
         }
       } else if (entity is Directory) {
-        final dirName = entity.path.split('/').last;
-
+        final dirName = entity.path.split(Platform.pathSeparator).last;
         if (dirName.startsWith('.')) continue;
-
         if (entity.path.startsWith(attachmentsDir.path)) continue;
 
-        await _listNotesInFolder(
-          dir + '/' + dirName,
-          isSubDirectory: true,
-        );
+        await _listNotesInFolder('$dir/$dirName', isSubDirectory: true);
       }
     }
   }
 
-  updateTagList() {
-    for (Note note in allNotes) {
-      for (String tag in note.tags) {
-        allTags.add(tag);
-      }
-    }
+  void updateTagList() {
+    allTags = {
+      for (final note in allNotes)
+        for (final tag in note.tags) tag,
+    };
 
-    final tmpRootTags = <String>{};
-
-    for (String tag in allTags) {
-      tmpRootTags.add(tag.split('/').first);
-    }
-
-    rootTags = tmpRootTags.toList();
-    rootTags.sort();
+    rootTags = allTags.map((tag) => tag.split('/').first).toSet().toList()
+      ..sort();
   }
 
   List<String> getSubTags(String forTag) {
-    Set<String> subTags =
-        allTags.where((tag) => tag.startsWith(forTag) && tag != forTag).toSet();
+    final subTags = allTags
+        .where((tag) => tag.startsWith(forTag) && tag != forTag)
+        .map((tag) => tag.replaceFirst('$forTag/', '').split('/').first)
+        .toSet()
+        .toList();
 
-    subTags = subTags.map((String t) => t.replaceFirst('$forTag/', '')).toSet();
-
-    subTags = subTags.map((String t) => t.split('/').first).toSet();
-
-    final subTagsList = subTags.toList();
-
-    if (PrefService.getBool('sort_tags_in_sidebar') ?? true) {
-      subTagsList.sort();
-    }
-
-    return subTagsList;
+    if (PrefService.getBool('sort_tags_in_sidebar') ?? true) subTags.sort();
+    return subTags;
   }
 
-  filterAndSortNotes() {
-    //shownNotes = List.from(allNotes);
-
+  void filterAndSortNotes() {
     shownNotes = _filterByTag(allNotes, currentTag);
 
-    if (searchText != null) {
-      List keywords =
-          searchText.split(' ').map((s) => s.toLowerCase()).toList();
+    final query = searchText;
+    if (query != null && query.isNotEmpty) {
+      final keywords = query.split(' ').map((s) => s.toLowerCase()).toList();
 
       if (PrefService.getBool('search_content') ?? true) {
-        List<String> toRemove = [];
-
-        for (Note note in shownNotes) {
-          String content = note.file.readAsStringSync().toLowerCase();
-
-          bool _contains = true;
-          for (String keyword in keywords) {
-            if (!content.contains(keyword)) {
-              _contains = false;
-              break;
-            }
-          }
-          if (!_contains) {
-            toRemove.add(note.title);
-          }
-        }
-        shownNotes.removeWhere((n) => toRemove.contains(n.title));
+        shownNotes.retainWhere((note) {
+          final content = note.file.readAsStringSync().toLowerCase();
+          return keywords.every(content.contains);
+        });
       } else {
         shownNotes.retainWhere((note) {
-          String noteTitle = note.title.toLowerCase();
-          for (String keyword in keywords) {
-            if (!noteTitle.contains(keyword)) return false;
-          }
-          return true;
+          final title = note.title.toLowerCase();
+          return keywords.every(title.contains);
         });
       }
     }
 
     shownNotes.sort((a, b) {
-      if (a.pinned ^ b.pinned) {
-        return a.pinned ? -1 : 1;
-      } else {
-        int value = 0;
+      if (a.pinned ^ b.pinned) return a.pinned ? -1 : 1;
 
-        switch (PrefService.getString('sort_key') ?? 'title') {
-          case 'title':
-            value = a.title.compareTo(b.title);
-            break;
-          case 'date_created':
-            value = a.created.compareTo(b.created);
-            break;
-          case 'date_modified':
-            value = a.modified.compareTo(b.modified);
-            break;
-        }
-        if (!(PrefService.getBool('sort_direction_asc') ?? true)) value *= -1;
+      final value = switch (PrefService.getString('sort_key') ?? 'title') {
+        'date_created' => a.created.compareTo(b.created),
+        'date_modified' => a.modified.compareTo(b.modified),
+        _ => a.title.compareTo(b.title),
+      };
 
-        return value;
-      }
+      return (PrefService.getBool('sort_direction_asc') ?? true)
+          ? value
+          : -value;
     });
   }
 
@@ -258,39 +204,14 @@ class NotesStore {
   }
 
   int countNotesWithTag(List<Note> notes, String tag) {
-    int count = 0;
-    notes.forEach((note) {
-      if (note.hasTag(tag)) count++;
-    });
-    return count;
+    return notes.where((note) => note.hasTag(tag)).length;
   }
 
-  List<Note> allNotes;
-
-  List<Note> shownNotes;
-
-  String currTag = '';
-
-  set currentTag(String newTag) {
-    currTag = newTag;
-    PrefService.setString('current_tag', newTag);
-  }
-
-  String get currentTag => currTag;
-
-  Set<String> allTags = {};
-
-  List<String> rootTags = [];
-
-  Future<String> syncNow() async {
-/*     switch (syncMethod) {
-      case 'webdav':
-        return await WebdavSync().syncFiles(this);
-    } */
+  Future<String?> syncNow() async {
     return null;
   }
 
   Note getNote(String title) {
-    return allNotes.firstWhere((n) => n.title == title);
+    return allNotes.firstWhere((note) => note.title == title);
   }
 }

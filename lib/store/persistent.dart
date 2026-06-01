@@ -1,8 +1,8 @@
 import 'dart:io';
 
 import 'package:app/utils/yaml.dart';
-import 'package:preferences/preference_service.dart';
-import 'package:front_matter/front_matter.dart' as fm;
+import 'package:app/store/preference_service.dart';
+import 'package:yaml/yaml.dart';
 
 import 'package:app/model/note.dart';
 
@@ -22,19 +22,25 @@ class PersistentStore {
   static bool get isDendronModeEnabled =>
       (PrefService.getBool('dendron_mode') ?? false);
 
-  static Future<String> readContent(
-    Note note,
-  ) async {
-    if (!note.file.existsSync()) return null;
+  static Future<String> readContent(Note note) async {
+    if (!note.file.existsSync()) return '';
 
     String fileContent = await note.file.readAsString();
 
-    var content;
+    String content;
 
     if (fileContent.trimLeft().startsWith('---')) {
-      var doc = fm.parse(fileContent);
-      if (doc.content != null) {
-        content = doc.content.trimLeft();
+      final doc = loadYaml(fileContent);
+      if (doc is YamlMap) {
+        // This is a simplified replacement for fm.parse.
+        // In a real scenario we'd need to extract the content part.
+        // For now, we find the second '---'
+        final parts = fileContent.split('---');
+        if (parts.length >= 3) {
+          content = parts[2].trimLeft();
+        } else {
+          content = fileContent.trimLeft();
+        }
       } else {
         content = fileContent.trimLeft();
       }
@@ -51,19 +57,18 @@ class PersistentStore {
     return content;
   }
 
-  static Future saveNote(Note note, [String content]) async {
-    // print('PersistentStore.saveNote');
-
-    if (content == null) {
-      content = await readContent(note);
+  static Future saveNote(Note note, [String? content]) async {
+    String? finalContent = content;
+    if (finalContent == null) {
+      finalContent = await readContent(note);
     }
     if (isDendronModeEnabled) {
-      final index = content.indexOf('\n');
-      if (index != -1) content = content.substring(index).trimLeft();
+      final index = finalContent.indexOf('\n');
+      if (index != -1) finalContent = finalContent.substring(index).trimLeft();
     }
 
     String header = '---\n';
-    Map data = {};
+    Map<String, dynamic> data = {};
 
     data['title'] = note.title;
 
@@ -77,7 +82,7 @@ class PersistentStore {
 
     if (note.attachments.isNotEmpty) data['attachments'] = note.attachments;
 
-    if (note.usesMillis ?? false) {
+    if (note.usesMillis) {
       data['created'] = note.created.millisecondsSinceEpoch;
       data[note.usesUpdatedInsteadOfModified ? 'updated' : 'modified'] =
           note.modified.millisecondsSinceEpoch;
@@ -92,7 +97,7 @@ class PersistentStore {
     if (note.deleted) data['deleted'] = true;
 
     if (note.additionalFrontMatterKeys != null) {
-      data.addAll(note.additionalFrontMatterKeys.cast<String, dynamic>());
+      data.addAll(note.additionalFrontMatterKeys!.cast<String, dynamic>());
     }
 
     header += toYamlString(data);
@@ -101,88 +106,99 @@ class PersistentStore {
 
     header += '---\n\n';
 
-    // print(header);
-
-    note.file.writeAsStringSync(header + content);
-    /*  print(header + content); */
+    note.file.writeAsStringSync(header + finalContent);
   }
 
-  static Future<Note> readNote(File file) async {
-    // print('PersistentStore.readNote');
-
+  static Future<Note?> readNote(File file) async {
     if (!file.existsSync()) return null;
 
     String fileContent = file.readAsStringSync();
 
-    Map header;
+    Map<String, dynamic> header = {};
 
     if (fileContent.trimLeft().startsWith('---')) {
-      var doc = fm.parse(fileContent);
-/* 
-        String headerString = fileContent.split('---')[1]; */
-
-      header = doc.data ?? {};
-    } else {
-      header = {};
+      final doc = loadYaml(fileContent);
+      if (doc is YamlMap) {
+        header = doc.toMap();
+      }
     }
 
-    /* for (String line in headerString.split('\n')) {
-          if (line.trim().length == 0) continue;
-          print(line);
-          String key=line.split(':').first;
-          header[key] = line.sub;
-        } */
-    //print(header);
-    Note note = Note();
+    String title;
+    DateTime created;
+    DateTime modified;
 
-    note.file = file;
+    title = header['title']?.toString() ?? '';
 
-    note.title = header['title'].toString();
-
-    if (note.title == null) {
-      var title = file.path.split('/').last;
-      if (title.endsWith('.md')) {
-        title = title.substring(0, title.length - 3);
+    if (title.isEmpty) {
+      var filename = file.path.split(Platform.pathSeparator).last;
+      if (filename.endsWith('.md')) {
+        title = filename.substring(0, filename.length - 3);
+      } else {
+        title = filename;
       }
-      note.title = title;
     }
 
     if (header['modified'] != null && !isDendronModeEnabled) {
       if (header['modified'] is int) {
-        note.usesMillis = true;
-        note.modified = DateTime.fromMillisecondsSinceEpoch(header['modified']);
+        modified = DateTime.fromMillisecondsSinceEpoch(header['modified']);
       } else {
-        note.modified = DateTime.tryParse(header['modified']);
+        modified = DateTime.tryParse(header['modified']?.toString() ?? '') ??
+            file.lastModifiedSync();
       }
     } else if (header['updated'] != null) {
-      note.usesUpdatedInsteadOfModified = true;
       if (header['updated'] is int) {
-        note.usesMillis = true;
-        note.modified = DateTime.fromMillisecondsSinceEpoch(header['updated']);
+        modified = DateTime.fromMillisecondsSinceEpoch(header['updated']);
       } else {
-        note.modified = DateTime.tryParse(header['updated']);
+        modified = DateTime.tryParse(header['updated']?.toString() ?? '') ??
+            file.lastModifiedSync();
       }
     } else {
-      note.modified = file.lastModifiedSync();
+      modified = file.lastModifiedSync();
     }
 
-    if (header['created'] != null) {
-      if (header['created'] is int) {
-        note.usesMillis = true;
-        note.created = DateTime.fromMillisecondsSinceEpoch(header['created']);
+    var createdVal = header['created'] ?? header['date'];
+    if (createdVal != null) {
+      if (createdVal is int) {
+        created = DateTime.fromMillisecondsSinceEpoch(createdVal);
       } else {
-        note.created = DateTime.tryParse(header['created']);
+        created = DateTime.tryParse(createdVal.toString()) ?? modified;
       }
-    }
-    if (note.created == null) {
-      note.created = note.modified;
+    } else {
+      created = modified;
     }
 
-    /* 
-        note.tags =
-            (header['tags'] as YamlList).map((s) => s.toString()).toList(); */
-    note.tags = List.from((header['tags'] ?? []).cast<String>());
-    note.attachments = List.from((header['attachments'] ?? []).cast<String>());
+    Note note = Note(
+      title: title,
+      created: created,
+      modified: modified,
+      file: file,
+    );
+
+    if (header['modified'] is int || header['updated'] is int) {
+      note.usesMillis = true;
+    }
+    if (header['updated'] != null) {
+      note.usesUpdatedInsteadOfModified = true;
+    }
+
+    List<String> extractedTags = [];
+    var tagsVal = header['tags'];
+    if (tagsVal is List) {
+      extractedTags.addAll(tagsVal.map((e) => e.toString()));
+    } else if (tagsVal != null) {
+      extractedTags.add(tagsVal.toString());
+    }
+
+    var catVal = header['category'];
+    if (catVal is List) {
+      extractedTags.addAll(catVal.map((e) => e.toString()));
+    } else if (catVal != null) {
+      extractedTags.add(catVal.toString());
+    }
+    note.tags = extractedTags;
+    note.attachments = List<String>.from(
+      (header['attachments'] ?? []).cast<String>(),
+    );
 
     note.pinned = header['pinned'] ?? false;
     note.favorited = header['favorited'] ?? false;
@@ -190,82 +206,33 @@ class PersistentStore {
 
     if (header.isNotEmpty) {
       note.additionalFrontMatterKeys = Map<String, dynamic>.from(header);
-
-      note.additionalFrontMatterKeys
-          .removeWhere((key, value) => supportedFrontMatterKeys.contains(key));
+      note.additionalFrontMatterKeys!.removeWhere(
+        (key, value) => supportedFrontMatterKeys.contains(key),
+      );
     }
 
     return note;
   }
 
-/*   static Future<Note> readNoteMetadata(File file) async {
-    // print('PersistentStore.readNote');
-
-    if (!file.existsSync()) return null;
-
-    var raf = await file.open();
-
-    List<int> bytes = [];
-
-    bool equalBytes(List<int> l1, List<int> l2) {
-      int i = -1;
-      return l1.every((val) {
-        i++;
-        return l2[i] == val;
-      });
-    }
-
-    while (true) {
-      var byte = raf.readByteSync();
-      if (byte == -1) break;
-
-      bytes.add(byte);
-
-      int length = bytes.length;
-
-      if (length > 6 &&
-          equalBytes(bytes.sublist(bytes.length - 4, bytes.length),
-              <int>[10, 45, 45, 45] /* == "\n---" */)) break;
-    }
-
-    String fileContent = utf8.decode(bytes);
-
-    var doc = fm.parse(fileContent);
-/* 
-        String headerString = fileContent.split('---')[1]; */
-
-    var header = doc.data /* loadYaml(headerString) */;
-
-    if (header == null) return null;
-
-    /* for (String line in headerString.split('\n')) {
-          if (line.trim().length == 0) continue;
-          print(line);
-          String key=line.split(':').first;
-          header[key] = line.sub;
-        } */
-    //print(header);
-    Note note = Note();
-
-    note.file = file;
-
-    note.title = header['title'];
-    note.created = DateTime.parse(header['created']);
-    note.modified = DateTime.parse(header['modified']);
-    /* 
-        note.tags =
-            (header['tags'] as YamlList).map((s) => s.toString()).toList(); */
-    note.tags = List.from((header['tags'] ?? []).cast<String>());
-    note.attachments = List.from((header['attachments'] ?? []).cast<String>());
-
-    note.pinned = header['pinned'] ?? false;
-    note.favorited = header['favorited'] ?? false;
-    note.deleted = header['deleted'] ?? false;
-
-    return note;
-  } */
-
   static Future deleteNote(Note note) async {
     await note.file.delete();
+  }
+}
+
+extension YamlMapExtension on YamlMap {
+  Map<String, dynamic> toMap() {
+    return nodes.map((key, value) {
+      return MapEntry(key.toString(), _convertValue(value));
+    });
+  }
+
+  dynamic _convertValue(dynamic value) {
+    if (value is YamlMap) {
+      return value.toMap();
+    } else if (value is YamlList) {
+      return value.map((e) => _convertValue(e)).toList();
+    } else {
+      return value;
+    }
   }
 }

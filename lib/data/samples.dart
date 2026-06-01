@@ -1,5 +1,5 @@
 class Samples {
-  static List tutorialNotes = [
+  static List<String> tutorialNotes = [
     'Welcome to Noteless 🙋.md',
     '01 - The Data Directory.md',
     '02 - The Sidebar.md',
@@ -13,5 +13,5 @@ class Samples {
     '10 - Version Control.md',
     'Wrapping up 🎉.md',
   ];
-  static List tutorialAttachments = ['icon.png', 'icon_small.png'];
+  static List<String> tutorialAttachments = ['icon.png', 'icon_small.png'];
 }

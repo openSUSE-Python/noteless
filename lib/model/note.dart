@@ -13,7 +13,14 @@ class Note {
 
   bool usesMillis = false;
   bool usesUpdatedInsteadOfModified = false;
-  Map<String, dynamic> additionalFrontMatterKeys;
+  Map<String, dynamic>? additionalFrontMatterKeys;
+
+  Note({
+    required this.title,
+    required this.created,
+    required this.modified,
+    required this.file,
+  });
 
   bool hasTag(String cTag) {
     if (cTag != '') {
@@ -35,7 +42,6 @@ class Note {
       }
     } else {}
     if (deleted) return false;
-    //if (note.deleted) return false;
     return true;
   }
 }

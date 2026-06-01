@@ -6,7 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:app/model/note.dart';
 import 'package:app/store/notes.dart';
 import 'package:app/store/persistent.dart';
-import 'package:preferences/preferences.dart';
+import 'package:app/store/preference_service.dart';
 import 'package:webdav/webdav.dart';
 import 'package:webdav/src/client.dart';
 import 'package:intl/intl.dart';

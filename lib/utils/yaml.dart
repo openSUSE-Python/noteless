@@ -2,18 +2,23 @@
 // is governed by a BSD-style license that can be found in the LICENSE file.
 
 /// Serializes [node] into a String and returns it.
-String toYamlString(node) {
-  var sb = new StringBuffer();
+String toYamlString(dynamic node) {
+  final sb = StringBuffer();
   writeYamlString(node, sb);
   return sb.toString();
 }
 
 /// Serializes [node] into a String and writes it to the [sink].
-void writeYamlString(node, StringSink sink) {
+void writeYamlString(dynamic node, StringSink sink) {
   _writeYamlString(node, 0, sink, true);
 }
 
-void _writeYamlString(node, int indent, StringSink ss, bool isTopLevel) {
+void _writeYamlString(
+  dynamic node,
+  int indent,
+  StringSink ss,
+  bool isTopLevel,
+) {
   if (node is Map) {
     _mapToYamlString(node, indent, ss, isTopLevel);
   } else if (node is Iterable) {
@@ -38,26 +43,29 @@ void _mapToYamlString(Map node, int indent, StringSink ss, bool isTopLevel) {
 
   final keys = _sortKeys(node);
 
-  keys.forEach((k) {
+  for (var k in keys) {
     final v = node[k];
     _writeIndent(indent, ss);
-    ss..write(k)..write(': ');
+    ss
+      ..write(k)
+      ..write(': ');
     _writeYamlString(v, indent, ss, false);
-  });
+  }
 }
 
 Iterable<String> _sortKeys(Map m) {
-  final simple = [];
-  final maps = [];
-  final other = [];
+  final simple = <String>[];
+  final maps = <String>[];
+  final other = <String>[];
 
   m.forEach((k, v) {
+    final key = k.toString();
     if (v is String) {
-      simple.add(k);
+      simple.add(key);
     } else if (v is Map) {
-      maps.add(k);
+      maps.add(key);
     } else {
-      other.add(k);
+      other.add(key);
     }
   });
 
@@ -65,17 +73,21 @@ Iterable<String> _sortKeys(Map m) {
 }
 
 void _listToYamlString(
-    Iterable node, int indent, StringSink ss, bool isTopLevel) {
+  Iterable node,
+  int indent,
+  StringSink ss,
+  bool isTopLevel,
+) {
   if (!isTopLevel) {
     ss.writeln();
     indent += 2;
   }
 
-  node.forEach((v) {
+  for (var v in node) {
     _writeIndent(indent, ss);
     ss.write('- ');
     _writeYamlString(v, indent, ss, false);
-  });
+  }
 }
 
 void _writeIndent(int indent, StringSink ss) => ss.write(' ' * indent);
