@@ -7,7 +7,6 @@ import 'package:app/editor/syntax_highlighter.dart';
 import 'package:app/main.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
-import 'package:material_design_icons_flutter/material_design_icons_flutter.dart';
 import 'package:app/model/note.dart';
 import 'package:markdown/markdown.dart' as markd;
 import 'package:app/page/preview.dart';
@@ -303,7 +302,7 @@ class _EditPageState extends State<EditPage> {
                       break;
 
                     case 'addAttachment':
-                      final result = await FilePicker.platform.pickFiles();
+                      final result = await FilePicker.pickFiles();
                       if (result == null || result.files.isEmpty) break;
                       final pickedPath = result.files.first.path;
                       if (pickedPath == null) break;
@@ -475,7 +474,7 @@ class _EditPageState extends State<EditPage> {
                       child: Row(
                         children: <Widget>[
                           Icon(
-                            note.favorited ? MdiIcons.starOff : MdiIcons.star,
+                            note.favorited ? Icons.star_border : Icons.star,
                             color: Theme.of(context).colorScheme.onSurface,
                           ),
                           SizedBox(
@@ -490,7 +489,9 @@ class _EditPageState extends State<EditPage> {
                       child: Row(
                         children: <Widget>[
                           Icon(
-                            note.pinned ? MdiIcons.pinOff : MdiIcons.pin,
+                            note.pinned
+                                ? Icons.push_pin_outlined
+                                : Icons.push_pin,
                             color: Theme.of(context).colorScheme.onSurface,
                           ),
                           SizedBox(
@@ -506,8 +507,8 @@ class _EditPageState extends State<EditPage> {
                         children: <Widget>[
                           Icon(
                             note.deleted
-                                ? MdiIcons.deleteRestore
-                                : MdiIcons.delete,
+                                ? Icons.restore_from_trash
+                                : Icons.delete,
                             color: Theme.of(context).colorScheme.onSurface,
                           ),
                           SizedBox(
@@ -525,7 +526,7 @@ class _EditPageState extends State<EditPage> {
                         child: Row(
                           children: <Widget>[
                             Icon(
-                              MdiIcons.paperclip,
+                              Icons.attach_file,
                               color: Theme.of(context).colorScheme.onSurface,
                             ),
                             SizedBox(
@@ -542,7 +543,7 @@ class _EditPageState extends State<EditPage> {
                       child: Row(
                         children: <Widget>[
                           Icon(
-                            MdiIcons.filePlus,
+                            Icons.note_add,
                             color: Theme.of(context).colorScheme.onSurface,
                           ),
                           SizedBox(
@@ -559,7 +560,7 @@ class _EditPageState extends State<EditPage> {
                         child: Row(
                           children: <Widget>[
                             Icon(
-                              MdiIcons.tag,
+                              Icons.label,
                               color: Theme.of(context).colorScheme.onSurface,
                             ),
                             SizedBox(
@@ -574,7 +575,7 @@ class _EditPageState extends State<EditPage> {
                       child: Row(
                         children: <Widget>[
                           Icon(
-                            MdiIcons.tagPlus,
+                            Icons.new_label,
                             color: Theme.of(context).colorScheme.onSurface,
                           ),
                           SizedBox(
@@ -703,7 +704,7 @@ class _EditPageState extends State<EditPage> {
                                     height: double.infinity,
                                     child: InkWell(
                                       child: Icon(
-                                        MdiIcons.pound,
+                                        Icons.tag,
                                         size: 22,
                                       ),
                                       onTap: () {
@@ -764,7 +765,7 @@ class _EditPageState extends State<EditPage> {
                                     height: double.infinity,
                                     child: InkWell(
                                       child: Icon(
-                                        MdiIcons.formatListBulleted,
+                                        Icons.format_list_bulleted,
                                       ),
                                       onTap: () {
                                         // TODO Support * and >
@@ -827,7 +828,7 @@ class _EditPageState extends State<EditPage> {
                                         height: double.infinity,
                                         child: InkWell(
                                           child: Icon(
-                                            MdiIcons.checkBoxOutline,
+                                            Icons.check_box_outline_blank,
                                           ),
                                           onTap: () {
                                             int oldStart = _rec.selection.start;

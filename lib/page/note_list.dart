@@ -8,7 +8,6 @@ import 'package:app/store/notes.dart';
 import 'package:app/store/persistent.dart';
 import 'package:app/store/preference_service.dart';
 import 'package:flutter/material.dart';
-import 'package:material_design_icons_flutter/material_design_icons_flutter.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:quick_actions/quick_actions.dart';
 import 'package:uuid/uuid.dart';
@@ -298,7 +297,7 @@ class _NoteListPageState extends State<NoteListPage> {
         alignment: Alignment.centerRight,
         padding: const EdgeInsets.only(right: 20),
         color: Colors.green,
-        child: Icon(note.pinned ? MdiIcons.pinOff : MdiIcons.pin,
+        child: Icon(note.pinned ? Icons.push_pin_outlined : Icons.push_pin,
             color: Colors.white),
       ),
       confirmDismiss: (direction) async {
@@ -331,9 +330,9 @@ class _NoteListPageState extends State<NoteListPage> {
         trailing: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            if (note.attachments.isNotEmpty) Icon(MdiIcons.paperclip),
-            if (note.favorited) Icon(MdiIcons.star),
-            if (note.pinned) Icon(MdiIcons.pin),
+            if (note.attachments.isNotEmpty) Icon(Icons.attach_file),
+            if (note.favorited) Icon(Icons.star),
+            if (note.pinned) Icon(Icons.push_pin),
             for (final color in const {
               'color/red': Colors.red,
               'color/yellow': Colors.yellow,
@@ -427,19 +426,19 @@ class _NoteListPageState extends State<NoteListPage> {
               ),
             ),
             IconButton(
-              icon: Icon(MdiIcons.star),
+              icon: Icon(Icons.star),
               onPressed: () => _showBulkFavoriteDialog(),
             ),
             IconButton(
-              icon: Icon(MdiIcons.pin),
+              icon: Icon(Icons.push_pin),
               onPressed: () => _showBulkPinDialog(),
             ),
             IconButton(
-              icon: Icon(MdiIcons.tag),
+              icon: Icon(Icons.label),
               onPressed: () => _showBulkTagsDialog(),
             ),
             IconButton(
-              icon: Icon(MdiIcons.delete),
+              icon: Icon(Icons.delete),
               onPressed: () => _showBulkDeleteDialog(),
             ),
           ],
@@ -457,7 +456,7 @@ class _NoteListPageState extends State<NoteListPage> {
           mainAxisSize: MainAxisSize.min,
           children: [
             ListTile(
-              leading: Icon(MdiIcons.star),
+              leading: Icon(Icons.star),
               title: const Text('Favorite selected'),
               onTap: () => _modifyAll((note) async {
                 note.favorited = true;
@@ -465,7 +464,7 @@ class _NoteListPageState extends State<NoteListPage> {
               }),
             ),
             ListTile(
-              leading: Icon(MdiIcons.starOff),
+              leading: Icon(Icons.star_border),
               title: const Text('Unfavorite selected'),
               onTap: () => _modifyAll((note) async {
                 note.favorited = false;
@@ -487,7 +486,7 @@ class _NoteListPageState extends State<NoteListPage> {
           mainAxisSize: MainAxisSize.min,
           children: [
             ListTile(
-              leading: Icon(MdiIcons.pin),
+              leading: Icon(Icons.push_pin),
               title: const Text('Pin selected'),
               onTap: () => _modifyAll((note) async {
                 note.pinned = true;
@@ -495,7 +494,7 @@ class _NoteListPageState extends State<NoteListPage> {
               }),
             ),
             ListTile(
-              leading: Icon(MdiIcons.pinOff),
+              leading: Icon(Icons.push_pin_outlined),
               title: const Text('Unpin selected'),
               onTap: () => _modifyAll((note) async {
                 note.pinned = false;
@@ -517,12 +516,12 @@ class _NoteListPageState extends State<NoteListPage> {
           mainAxisSize: MainAxisSize.min,
           children: [
             ListTile(
-              leading: Icon(MdiIcons.tagPlus),
+              leading: Icon(Icons.new_label),
               title: const Text('Add Tag to selected notes'),
               onTap: _addTagToSelected,
             ),
             ListTile(
-              leading: Icon(MdiIcons.tagMinus),
+              leading: Icon(Icons.label_off),
               title: const Text('Remove Tag from selected notes'),
               onTap: _removeTagFromSelected,
             ),
@@ -609,7 +608,7 @@ class _NoteListPageState extends State<NoteListPage> {
           mainAxisSize: MainAxisSize.min,
           children: [
             ListTile(
-              leading: Icon(MdiIcons.delete),
+              leading: Icon(Icons.delete),
               title: const Text('Move to trash'),
               onTap: () => _modifyAll((note) async {
                 note.deleted = true;
@@ -617,7 +616,7 @@ class _NoteListPageState extends State<NoteListPage> {
               }),
             ),
             ListTile(
-              leading: Icon(MdiIcons.deleteRestore),
+              leading: Icon(Icons.restore_from_trash),
               title: const Text('Restore from trash'),
               onTap: () => _modifyAll((note) async {
                 note.deleted = false;
@@ -625,7 +624,7 @@ class _NoteListPageState extends State<NoteListPage> {
               }),
             ),
             ListTile(
-              leading: Icon(MdiIcons.deleteForever),
+              leading: Icon(Icons.delete_forever),
               title: const Text('Delete forever'),
               onTap: () async {
                 if (!await _confirmPermanentDelete()) return;
@@ -682,7 +681,7 @@ class _NoteListPageState extends State<NoteListPage> {
             '',
             store,
             _applyDrawerFilter,
-            icon: MdiIcons.noteText,
+            icon: Icons.article,
             displayTag: 'All Notes',
             hasSubTags: false,
           ),
@@ -690,7 +689,7 @@ class _NoteListPageState extends State<NoteListPage> {
             'Favorites',
             store,
             _applyDrawerFilter,
-            icon: MdiIcons.star,
+            icon: Icons.star,
             hasSubTags: false,
           ),
           for (final tag in store.rootTags)
@@ -704,7 +703,7 @@ class _NoteListPageState extends State<NoteListPage> {
             'Untagged',
             store,
             _applyDrawerFilter,
-            icon: MdiIcons.labelOff,
+            icon: Icons.label_off,
             hasSubTags: false,
           ),
           TagDropdown(
@@ -820,9 +819,7 @@ class _TagDropdownState extends State<TagDropdown> {
                       child: Padding(
                         padding: const EdgeInsets.all(8.0),
                         child: Icon(
-                          _folded
-                              ? MdiIcons.chevronRight
-                              : MdiIcons.chevronDown,
+                          _folded ? Icons.chevron_right : Icons.expand_more,
                           color: _isSelected ? selectedColor : null,
                         ),
                       ),

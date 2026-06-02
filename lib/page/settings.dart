@@ -211,8 +211,7 @@ class _SettingsPageState extends State<SettingsPage> {
           ListTile(
             title: const Text('Recreate tutorial notes'),
             onTap: () async {
-              final recreate =
-                  await showDialog<bool>(
+              final recreate = await showDialog<bool>(
                     context: context,
                     builder: (context) => AlertDialog(
                       title: const Text(
@@ -272,7 +271,7 @@ class _SettingsPageState extends State<SettingsPage> {
   Future<String?> _pickExternalDir() async {
     if (!await Permission.storage.request().isGranted) return null;
 
-    final dir = await FilePicker.platform.getDirectoryPath();
+    final dir = await FilePicker.getDirectoryPath();
     if ((dir ?? '').isNotEmpty && await _checkIfDirectoryIsWritable(dir!)) {
       return dir;
     }
@@ -312,9 +311,9 @@ class _PreferenceTitle extends StatelessWidget {
       child: Text(
         title,
         style: Theme.of(context).textTheme.titleSmall?.copyWith(
-          color: Theme.of(context).colorScheme.primary,
-          fontWeight: FontWeight.bold,
-        ),
+              color: Theme.of(context).colorScheme.primary,
+              fontWeight: FontWeight.bold,
+            ),
       ),
     );
   }
